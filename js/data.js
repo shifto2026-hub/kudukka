@@ -27,21 +27,33 @@ export const SPEND_GROUPS = [
   { id: 'bills', name: 'Bills', color: '#5C633E', icon: 'bills', subs: [
     ['rent', 'Rent or mortgage'], ['council', 'Council tax'], ['energy', 'Energy'], ['water', 'Water'],
     ['broadband', 'Broadband'], ['phones', 'Phones'], ['subs', 'Subscriptions'], ['insurance', 'Insurance'],
-    ['interest', 'Interest and fees'],
+    ['interest', 'Interest and fees'], ['finance', 'Buy now, pay later'],
   ] },
   { id: 'food', name: 'Food', color: '#8FA382', icon: 'food', subs: [
     ['groceries', 'Groceries'], ['eatingout', 'Eating out'], ['takeaway', 'Takeaway'],
   ] },
   { id: 'car', name: 'Car', color: '#7A2E22', icon: 'car', subs: [
     ['fuel', 'Fuel'], ['parking', 'Parking'], ['roadcharges', 'Road charges'], ['insurance', 'Car insurance'], ['servicing', 'Servicing and MOT'],
+    ['tax', 'Car tax and licence'], ['hire', 'Car hire'], ['buying', 'Buying a car'],
   ] },
   { id: 'travel', name: 'Travel', color: '#4F7F86', icon: 'travel', subs: [
     ['flights', 'Flights'], ['hotels', 'Hotels'], ['airportparking', 'Airport parking'], ['transport', 'Trains and transport'],
+    ['holiday', 'Holiday spending'], ['fees', 'Foreign card fees'],
   ] },
   { id: 'shopping', name: 'Shopping', color: '#C98B6B', icon: 'shopping', subs: [
     ['clothes', 'Clothes'], ['household', 'Household'], ['personal', 'Personal care'], ['gifts', 'Gifts'],
+    ['online', 'Online shopping'], ['tech', 'Tech and gadgets'],
   ] },
-  { id: 'other', name: 'Other', color: '#8A7F74', icon: 'other', subs: [['general', 'General']] },
+  { id: 'fun', name: 'Fun and days out', color: '#7D5A6E', icon: 'fun', subs: [
+    ['cinema', 'Cinema and shows'], ['events', 'Events and tickets'], ['daysout', 'Days out'],
+  ] },
+  { id: 'giving', name: 'Giving and family', color: '#B07B7B', icon: 'gift', subs: [
+    ['charity', 'Charity'], ['family', 'Money to family'], ['community', 'Community and church'],
+  ] },
+  { id: 'work', name: 'Work and business', color: '#5D6B8A', icon: 'work', subs: [
+    ['business', 'Business costs'],
+  ] },
+  { id: 'other', name: 'Other', color: '#8A7F74', icon: 'other', subs: [['general', 'General'], ['cash', 'Cash withdrawals']] },
 ];
 
 export const INCOME_SOURCES = [
@@ -64,7 +76,7 @@ export const ENTRY_TYPES = {
 //             sub   { kind:'sub', parent:<group id>, name, order, hidden }
 //             income{ kind:'income', name, order, hidden }
 export const GROUP_COLORS = ['#5C633E', '#8FA382', '#7A2E22', '#4F7F86', '#C98B6B', '#8A7F74', '#7D5A6E', '#9C6B30', '#5D6B8A', '#B07B7B'];
-export const GROUP_ICONS = ['bills', 'food', 'car', 'travel', 'shopping', 'other', 'home', 'gift', 'heart', 'health', 'work', 'phone', 'pet', 'learn'];
+export const GROUP_ICONS = ['bills', 'food', 'car', 'travel', 'shopping', 'other', 'home', 'gift', 'heart', 'health', 'work', 'phone', 'pet', 'learn', 'fun'];
 
 export function defaultCategoryDocs() {
   const docs = [];
@@ -78,7 +90,7 @@ export function defaultCategoryDocs() {
 
 // Needs (essentials) vs wants, for the 50/30/20 view. Sha can switch any subcategory in Categories.
 const NEED_DEFAULTS = new Set(['food.groceries', 'car.fuel', 'car.insurance', 'car.servicing', 'car.roadcharges', 'car.parking',
-  'travel.transport', 'shopping.household', 'shopping.personal']);
+  'travel.transport', 'shopping.household', 'shopping.personal', 'car.tax']);
 export function defaultNeed(id, groupId) {
   if (id === 'bills.subs') return false;
   if (groupId === 'bills' || String(id).startsWith('bills.')) return true;

@@ -639,4 +639,45 @@ assert.deepEqual(msPlan.overTime.map((d) => d.account.id), ['ms']);
   assert.deepEqual(D.importedToAfterDelete(accs, tx, ['4']), [], 'manual entries leave it alone');
 }
 
+// Smarter guesses from real statement lines (made-up references)
+assert.equal(CSV.hintCategory('7ELEVEN_1176           HO CHI MINH   VN'), 'travel.holiday');
+assert.equal(CSV.hintCategory('KFC                    DOHA          QA'), 'travel.holiday', 'abroad wins over the shop');
+assert.equal(CSV.hintCategory('CTCP TRUNG TUAN DRACO', 'CTCP TRUNG TUAN DRACO  DA NANG       051'), 'travel.holiday', 'Aqua note column');
+assert.equal(CSV.hintCategory('NON-STERLING TRANSACTION FEE'), 'travel.fees');
+assert.equal(CSV.hintCategory('OPENAI *CHATGPT SUBSCR OPENAI.COM    CA'), 'bills.subs', 'online services abroad are not a holiday');
+assert.equal(CSV.hintCategory('PUREGYM LTD'), null, 'LTD is not a country');
+assert.equal(CSV.hintCategory('Mike Smith Chair BP'), 'shopping.household', 'BP here means bill payment, not fuel');
+assert.equal(CSV.hintCategory('RONTEC IDEN PARK       KENT          GB'), 'car.fuel');
+assert.equal(CSV.hintCategory('TKMAXX_UK              Maidstone     GB'), 'shopping.clothes');
+assert.equal(CSV.hintCategory('ODEON CINEMAS          LONDON        GB'), 'fun.cinema');
+assert.equal(CSV.hintCategory('HEART OF KENT HOSPICE  SENACRE       GB'), 'giving.charity');
+assert.equal(CSV.hintCategory('Remitly UK Ltd 0YZLZF7BHAFSDGU8ES OBP'), 'giving.family');
+assert.equal(CSV.hintCategory('AMAZON* 1C5AE6DF5'), 'shopping.online');
+assert.equal(CSV.hintCategory('Amazon Prime*J91RT'), 'bills.subs');
+assert.equal(CSV.hintCategory('UBER   *EATS           HELP.UBER.COM GB'), 'food.takeaway');
+assert.equal(CSV.hintCategory('UBER   *TRIP           HELP.UBER.COM GB'), 'travel.transport');
+assert.equal(CSV.hintCategory('SABA PARKING MTW NHS   MAIDSTONE     GB'), 'car.parking');
+assert.equal(CSV.hintCategory('DVLA-AB12CDE          000000000012345678 DD'), 'car.tax');
+assert.equal(CSV.cleanShop('DVLA-AB12CDE          000000000012345678 DD'), 'DVLA');
+assert.equal(CSV.cleanShop('Grab* A-9IA3VVAWXCHCAV HA NOI        VN'), 'Grab A HA NOI VN');
+{
+  const accs = [
+    { id: 'b', name: 'Sree Barclays', bank: 'Barclays', type: 'current', owner: 'sree' },
+    { id: 'h', name: 'Sha HSBC', bank: 'HSBC', type: 'current', owner: 'sha' },
+    { id: 'ms', name: 'M&S', type: 'credit', owner: 'sha' },
+  ];
+  const read = { rows: [
+    { line: 2, date: '2026-11-07', desc: 'Sreerag Barclays Sree Barclays BP', flow: -10000 },
+    { line: 3, date: '2026-11-08', desc: 'M&S SIMPLY FOOD        CAMBRIDGE     GB', flow: -240 },
+    { line: 4, date: '2026-11-09', desc: 'M+S MASTERCARD        5299306300000000 BBP', flow: -5000 },
+    { line: 5, date: '2026-11-10', desc: 'GRAB RIDES-EC          PETALING JAYA MY', flow: -1613 },
+  ] };
+  const items = CSV.buildImport(read, { account: accs[1], accounts: accs });
+  assert.equal(items[0].type, 'transfer'); assert.equal(items[0].toAccountId, 'b'); assert.equal(items[0].status, 'ready');
+  assert.equal(items[1].type, 'spend'); assert.equal(items[1].categoryId, 'food.groceries', 'a shop, not a card payment');
+  assert.equal(items[2].type, 'transfer'); assert.equal(items[2].toAccountId, 'ms');
+  assert.equal(items[3].categoryId, 'travel.holiday'); assert.equal(items[3].shop, 'Grab Rides-ec Petaling Jaya');
+  assert.equal(items[3].why, 'Spent abroad');
+}
+
 console.log('All data and calculator tests passed');

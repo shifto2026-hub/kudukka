@@ -86,6 +86,7 @@ const DESC_RANK = ['name', 'counter party', 'merchant', 'payee', 'description', 
 const OUT_RE = /^(paid out|money out|debit|debit amount|debits|withdrawals?|out|spent|amount out)$/;
 const IN_RE = /^(paid in|money in|credit|credit amount|credits|deposits?|in|received|amount in)$/;
 const AMT_RE = /^(amount|amount gbp|value|transaction amount|amount in gbp|money|billing amount)$/;
+const EXTRA_RE = /^(note|notes|memo|details|reference|subcategory|transaction type|type)$/;
 
 const share = (rows, col, fn) => {
   const vals = rows.map((r) => r[col]).filter((v) => v !== undefined && v !== '');
@@ -110,7 +111,7 @@ export function detectColumns(rows) {
   const width = Math.max(...rows.slice(Math.max(0, hi), hi + 41).map((r) => r.length), 0);
   const header = hi >= 0 ? rows[hi] : Array.from({ length: width }, (_, i) => `Column ${i + 1}`);
   const h = header.map(norm);
-  const map = { headerIndex: hi, header, date: -1, desc: -1, amount: -1, out: -1, in: -1 };
+  const map = { headerIndex: hi, header, date: -1, desc: -1, amount: -1, out: -1, in: -1, extra: -1 };
   if (hi >= 0) {
     for (const want of DATE_RANK) { const i = h.indexOf(want); if (i >= 0) { map.date = i; break; } }
     if (map.date < 0) map.date = h.findIndex((x) => x.includes('date'));
@@ -118,6 +119,8 @@ export function detectColumns(rows) {
       const i = h.indexOf(want);
       if (i >= 0 && share(body, i, (v) => /[a-z]/i.test(v)) > 0.5) { map.desc = i; break; }
     }
+    // A second text column (e.g. Aqua's "Note" with the town and country) helps guess the category; it isn't saved.
+    map.extra = h.findIndex((x, i) => i !== map.desc && EXTRA_RE.test(x));
     map.out = h.findIndex((x) => OUT_RE.test(x));
     map.in = h.findIndex((x) => IN_RE.test(x));
     map.amount = h.findIndex((x) => AMT_RE.test(x));
@@ -154,6 +157,7 @@ export function readRows(rows, map, spendSign = 'minus') {
     const line = map.headerIndex + 2 + i;
     const date = parseDate(r[map.date], map.order);
     const desc = map.desc >= 0 ? String(r[map.desc] || '').trim() : '';
+    const extra = map.extra >= 0 ? String(r[map.extra] || '').trim() : '';
     let flow = null;
     if (map.amount >= 0) {
       const v = parseAmount(r[map.amount]);
@@ -165,7 +169,7 @@ export function readRows(rows, map, spendSign = 'minus') {
     }
     if (!date || flow === null) { if (r.some((x) => x)) problems.push(line); return; }
     if (flow === 0) return;
-    out.push({ line, date, desc, flow });
+    out.push({ line, date, desc, extra, flow });
   });
   return { rows: out, problems };
 }
@@ -204,11 +208,15 @@ export function cleanShop(desc) {
     .replace(/^(card payment to|card payment|card purchase|contactless payment|contactless|purchase|pos|visa|debit card purchase|dd|d\/d|direct debit( to)?|s\/o|standing order( to)?|bgc|bill payment( to)?|faster payment( to)?|fpo|fpi|cd \d+)(?=[\s:-]|$)[\s:-]*/i, ' ')
     .replace(/\b(on|via)\s+\d{1,2}[\s/-]?[a-z]{3}\b.*$/i, ' ')
     .replace(/\b\d{1,2}\s?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b(\s?\d{2,4})?/ig, ' ')
+    .replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{7,}\b/gi, ' ') // reference codes like 9IA3VVAWXC or 04AFLM6567
     .replace(/\b(gbr|gb|ltd|limited|plc)\b\.?/ig, ' ')
     .replace(/\b\d{3,}\b/g, ' ')
     .replace(/[*#|_]+/g, ' ')
+    .replace(/[/-](?=\s|$)/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
+    .replace(/(?<=\S)\s+(dd|ddr|ft|bgc|obp|bp|vis|cr|dr|fir|first|bbp|bcc|clp|so|tfr)$/i, '') // bank's payment-type code
+    .replace(/(?<=\S)\s+(dd|ddr|ft|bgc|obp|bp|vis|cr|dr|fir|first|bbp|bcc|clp|so|tfr)$/i, '')
     .replace(/^[-,.\s]+|[-,.\s]+$/g, '');
   if (!t) return '';
   const lettersUpper = t === t.toUpperCase();
@@ -230,45 +238,88 @@ export function nameMatches(a, b) {
 
 // ---------- category hints ----------
 // Common UK shops and billers → default category ids. Short names only match as whole words.
+// Order matters: the first match wins, so specific names come before general words.
 export const CATEGORY_HINTS = [
-  [/\b(tesco|sainsbury'?s?|asda|morrisons|aldi|lidl|waitrose|co-?op|iceland|ocado|m&s food|marks & spencer simply food|farmfoods|spar|budgens|costcutter|one stop)\b/i, 'food.groceries'],
-  [/\b(deliveroo|just eat|uber ?eats|dominos|domino's|papa john'?s)\b/i, 'food.takeaway'],
-  [/\b(costa|starbucks|pret|caffe nero|mcdonald'?s|kfc|nando'?s|greggs|wagamama|pizza express|subway|burger king|five guys|toby carvery|harvester|restaurant|cafe|coffee)\b/i, 'food.eatingout'],
-  [/\b(shell|bp|esso|texaco|jet|gulf|murco|petrol|fuel|applegreen)\b/i, 'car.fuel'],
-  [/\b(ringgo|paybyphone|ncp|parking|justpark|apcoa)\b/i, 'car.parking'],
-  [/\b(dart charge|dartford crossing|tfl|ulez|congestion charge|toll)\b/i, 'car.roadcharges'],
-  [/\b(kwik fit|halfords|mot|garage|tyres?)\b/i, 'car.servicing'],
-  [/\b(trainline|southeastern|national rail|stagecoach|arriva|uber|bolt|addison lee|megabus|national express)\b/i, 'travel.transport'],
-  [/\b(ryanair|easyjet|british airways|jet2|wizz|emirates|qatar airways|air india|virgin atlantic)\b/i, 'travel.flights'],
-  [/\b(booking\.com|airbnb|premier inn|travelodge|hotels?\.com|expedia|hilton|marriott)\b/i, 'travel.hotels'],
-  [/\b(netflix|spotify|disney|amazon prime|prime video|apple\.com|apple music|icloud|youtube|google storage|now tv|audible|chatgpt|openai|claude)\b/i, 'bills.subs'],
+  // fees and money matters
+  [/\b(non-sterling|foreign exchange|conversion charge|fx fee|transaction fee|foreign (?:usage|transaction))\b/i, 'travel.fees'],
+  [/\b(notemachine|cash withdrawal|cashpoint|cash machine|atm|link atm)\b|\bcash bnkm\b/i, 'other.cash'],
+  [/\b(remitly|western union|moneygram|worldremit|xoom|ria money|taptap ?send|lebara money)\b/i, 'giving.family'],
+  [/\b(interest|overdraft fee|late fee|charge for|annual fee)\b/i, 'bills.interest'],
+  [/\b(klarna|clearpay|paypal credit|v12|retail finance|laybuy|zilch)\b(?!.*\bbooking)/i, 'bills.finance'],
+  // car
+  [/\b(rent[- ]?a[- ]?car|enterprise rent|europcar|hertz|sixt|avis budget|zipcar)\b/i, 'car.hire'],
+  [/\b(dvla|dvsa|vehicle tax|driving licen[cs]e)\b/i, 'car.tax'],
+  [/\b(auto ?trader|hpi check|car ?check|carwow|cinch|westdrayton|mazda|motors|car sales|cazoo)\b/i, 'car.buying'],
+  [/\b(goskippy|skippy|admiral|hastings direct|churchill|by miles|marmalade|veygo|\brac\b|\baa\b breakdown|green flag)\b/i, 'car.insurance'],
+  [/\b(ringgo|paybyphone|ncp|parking|justpark|apcoa|saba|citipark|car ?park|carpark|anpr|q-?park|euro car parks|indigo park)\b/i, 'car.parking'],
+  [/\b(dart charge|dartford crossing|pay-dartfor|tfl congestion|congestion charge|ulez|m6 toll|toll|tunnel)\b/i, 'car.roadcharges'],
+  [/\b(shell|bp|esso|texaco|jet|gulf|murco|petrol|fuel|applegreen|rontec|mfg|motor fuel|harvest energy|certas)\b/i, 'car.fuel'],
+  [/\b(kwik ?fit|halfords|mot|garage|tyres?|wheels?|autocentres?|auto centre|body ?repai\w*|car breake\w*|breakers|clutch|exhaust|car wash|valet|repairs?)\b/i, 'car.servicing'],
+  // travel
+  [/\b(ryanair|easyjet|british airways|jet2|wizz|emirates|qatar airways|air ?india|air-india|airasia|virgin atlantic|etihad|lufthansa|klm|turkish airlines|indigo)\b/i, 'travel.flights'],
+  [/\b(booking\.com|airbnb|premier inn|travelodge|hotels?\.com|expedia|hilton|marriott|ibis|holiday inn|agoda|hostel)\b/i, 'travel.hotels'],
+  [/\b(trip\.com|getyourguide|klook|airalo|travelzoo|viator|duty free|wdf|world duty free|heathrow|gatwick|stansted|lhr|lgw|evisa|e-visa|visa ?fee|globaltix|lastminute|tui|jet2holidays|loveholidays)\b/i, 'travel.holiday'],
+  [/\b(uber ?one|one membership)\b/i, 'bills.subs'],
+  [/\b(uber\W*eats|deliveroo|just eat|dominos|domino's|papa john'?s|zomato|swiggy|takeaway)\b/i, 'food.takeaway'],
+  [/\b(trainline|southeastern|southern rail|national rail|thameslink|stagecoach|arriva|uber|bolt|addison lee|megabus|national express|taxi|cabs?|tfl|grab|lime|railway station|first bus|go-ahead)\b/i, 'travel.transport'],
+  // bills
+  [/\b(netflix|spotify|disney|amazon prime|prime video|apple\.com|apple music|icloud|youtube|google storage|google one|now tv|audible|chatgpt|openai|claude|anthropic|microsoft|office 365|p\.?skool|skool|imagen|midjourney|canva|adobe|dropbox|patreon|blue ?light ?card|mandy\.com|backstage|subscri\w*)\b/i, 'bills.subs'],
   [/\b(octopus|british gas|edf|e\.?on|ovo|sse|scottish power|so energy|utility warehouse)\b/i, 'bills.energy'],
   [/\b(southern water|south east water|thames water|affinity water|water)\b/i, 'bills.water'],
   [/\b(council|borough|county council|council tax)\b/i, 'bills.council'],
-  [/\b(bt|sky|virgin media|talktalk|plusnet|hyperoptic|community fibre|vodafone broadband|broadband)\b/i, 'bills.broadband'],
+  [/\b(bt|sky|virgin media|talktalk|plusnet|hyperoptic|community fibre|vodafone broadband|broadband|trooli|fibre)\b/i, 'bills.broadband'],
   [/\b(ee|vodafone|o2|three|giffgaff|lebara|lyca|lycamobile|voxi|id mobile|smarty|tesco mobile)\b/i, 'bills.phones'],
-  [/\b(aviva|admiral|direct line|lv|hastings|churchill|axa|insurance)\b/i, 'bills.insurance'],
+  [/\b(applecare|aviva|direct line|lv|axa|acorn|insurance|ins)\b/i, 'bills.insurance'],
+  [/\b(rent|landlord|letting|lettings)\b/i, 'bills.rent'],
+  // giving and fun
+  [/\b(hospices?|barnardo'?s|british heart|heart foundation|oxfam|age uk|children'?s trust|demelza|charity|st francis|pilgrims|cancer research|red cross|mind charity|sue ryder|cats protection|rspca|raffle|donation|justgiving|making a difference)\b/i, 'giving.charity'],
+  [/\b(kairali|malayal\w*|church|temple|mosque|gurdwara|parish)\b/i, 'giving.community'],
+  [/\b(odeon|showcase|cineworld|vue|cinema|everyman|picturehouse|theatre|imax)\b/i, 'fun.cinema'],
+  [/\b(tickets?|festival|shambala|ticketmaster|eventbrite|see tickets|concert|gig|stadium)\b/i, 'fun.events'],
+  [/\b(upz and downz|trampoline|chairoplanes|wonderla|zoo|museum|bowling|go ape|theme park|soft play|escape room|mini golf|crazy golf|legoland|thorpe park|chessington|aquarium)\b/i, 'fun.daysout'],
+  // work
+  [/\b(companies ?house|ionos|godaddy|squarespace|wix|namecheap|gulmora|investment|hmrc|accountant|vistaprint)\b/i, 'work.business'],
+  // food
+  [/\b(costa|starbucks|pret|caffe nero|mcdonald'?s|kfc|nando'?s|greggs|wagamama|pizza express|subway|burger king|five guys|toby carvery|harvester|restaurant|restau\w*|cafe|caffe|coffee|kitchen|wetherspoon|bar|pub|brewed|brewery|grill|diner|curry|tandoori|biryani|pizza|bakery|patisserie|brioche|juice|sweets?|moto|roadchef|welcome break|dessert|dines|navaruchi|vanchi|roti|peri ?peri|munchies|taj|kathmandu|mallus|saltwater|ice cream|boost)\b/i, 'food.eatingout'],
+  [/\b(tesco|sainsbury'?s?|asda|morrisons|morr|aldi|lidl|waitrose|co-?op|co-?operative|iceland|ocado|m&s food|m&s simply food|simply food|marks ?& ?spencer|farmfoods|spar|budgens|costcutter|one stop|costco|longdan|maymana|asian and african|daily mart|mini ?mart|mart|grocery|groceries|foods|super\.?mkt|supermarket|heath stores|village market|dairy dairy|7 ?eleven|circle k|food store|lidl gb|whole foods|booker)\b/i, 'food.groceries'],
+  // shopping
+  [/\b(currys|apple store|insta ?360|gopro|camera|cex|argos tech|samsung)\b/i, 'shopping.tech'],
+  [/\b(amazon|amzn\w*|ebay|aliexpress|temu|etsy|wish\.com|zamarut|onbuy)\b/i, 'shopping.online'],
+  [/\b(shein|vinted|tk ?maxx|tkmaxx|frasers|sports ?direct|cut label|worn again|primark|next|h&m|zara|matalan|uniqlo|new look|river island|jd sports|clothing|asos|boohoo|deichmann|footlocker|schuh|clarks)\b/i, 'shopping.clothes'],
+  [/\b(argos|ikea|b ?& ?q|wilko|the range|dunelm|home bargains|b ?& ?m|poundland|poundstretcher|bargain|currys|screwfix|homebase|hoover|chair|furniture|toolstation|robert dyas|hobbycraft)\b/i, 'shopping.household'],
+  [/\b(moonpig|card factory|interflora|clintons|jewel\w*|jewellers?|pandora|gift)\b/i, 'shopping.gifts'],
   [/\b(savers)\b/i, 'shopping.personal'],
-  [/\b(primark|next|h&m|zara|tk maxx|matalan|uniqlo|new look|river island|sports direct|jd sports|clothing)\b/i, 'shopping.clothes'],
-  [/\b(amazon|argos|ikea|b&q|wilko|the range|dunelm|home bargains|b&m|poundland|currys|screwfix|homebase)\b/i, 'shopping.household'],
-  [/\b(moonpig|card factory|interflora|clintons)\b/i, 'shopping.gifts'],
-  [/\b(interest|overdraft fee|late fee|charge for|annual fee)\b/i, 'bills.interest'],
+  [/\b(royal ?mail|post office|fee2pay\w*|parcel ?force|evri|dpd|whsmith|wh smith|newsagents?|relay)\b/i, 'other.general'],
 ];
+
+// Card spending abroad: the line ends with the country, e.g. "7ELEVEN_1176      HO CHI MINH   VN" or Aqua's
+// note "Angamally     IND". Only countries listed here count (the UK and countries that online services bill
+// from, like the US, Ireland, Canada, Germany and the Netherlands, don't), so "PUREGYM LTD" isn't a country.
+const ABROAD = new Set(('IN IND VN VNM MY MYS QA QAT TH THA LK LKA AE ARE SG SGP ID IDN NP NPL BD BGD PK PAK PH PHL KH KHM LA LAO ' +
+  'JP JPN KR KOR CN CHN HK HKG TW TWN AU AUS NZ NZL MV MDV OM OMN SA SAU BH BHR KW KWT EG EGY MA MAR TR TUR GR GRC CY CYP ' +
+  'FR FRA ES ESP IT ITA PT PRT CH CHE AT AUT BE BEL DK DNK SE SWE NO NOR FI FIN PL POL CZ CZE HU HUN HR HRV MT MLT IS ISL ' +
+  'MX MEX BR BRA ZA ZAF KE KEN TZ TZA MU MUS LV LVA LT LTU EE EST RO ROU BG BGR').split(' '));
+export function countryOf(text) {
+  const m = String(text || '').match(/\s([A-Z]{2,3}|\d{3})\s*$/);
+  return m && (ABROAD.has(m[1]) || /^\d{3}$/.test(m[1])) ? m[1] : null;
+}
+export const isAbroad = (...texts) => texts.some((t) => !!countryOf(t));
 
 // Health, beauty and fitness go into whichever of your own categories fits, found by its name
 // (e.g. a "Pharmacy" or "Hair and beauty" subcategory you made). `words` runs from most to least specific.
 const FAMILIES = [
   { shops: /\b(dental|dentists?|orthodont\w*|opticians?|specsavers|vision express|optical|eye care)\b/i,
     words: [/\b(dent\w*|optic\w*|eyes?)\b/i, /\b(health\w*|medic\w*)\b/i] },
-  { shops: /\b(pharmacy|chemists?|prescriptions?|boots|superdrug|lloyds ?pharmacy|well pharmacy|day lewis|rowlands|holland (?:&|and) barrett)\b/i,
+  { shops: /\b(pharmacy|pharmacies|chemists?|prescriptions?|boots|superdrug|lloyds ?pharmacy|well pharmacy|day lewis|rowlands|holland (?:&|and) barrett|voy)\b/i,
     words: [/\b(pharm\w*|medic\w*|chemists?)\b/i, /\b(health\w*)\b/i, /\b(toiletr\w*|personal care)\b/i], fallback: 'shopping.personal' },
-  { shops: /\b(salons?|hair\w*|barbers?|nails?|beauty|spa|lush|sephora|the body shop|space nk|lookfantastic|cult beauty|cosmetics?|lash\w*|brows?)\b/i,
+  { shops: /\b(salons?|hair\w*|barbers?|nails?|beauty|spa|lush|sephora|the body shop|space nk|lookfantastic|cult beauty|cosmetics?|lash\w*|brows?|savers health)\b/i,
     words: [/\b(beauty|hair\w*|salons?|cosmetic\w*|make ?up|nails?)\b/i, /\b(skin\w*|grooming|toiletr\w*|personal care)\b/i], fallback: 'shopping.personal' },
-  { shops: /\b(pure ?gym|the gym|gym ?group|david lloyd|nuffield|anytime fitness|everyone active|virgin active|better leisure|fitness|gym|leisure cent(?:re|er)|yoga|pilates)\b/i,
+  { shops: /\b(pure ?gym|the gym|gym ?group|david lloyd|nuffield|anytime fitness|everyone active|virgin active|better leisure|fusion lifestyle|ymca|fitness|gym|leisure cent(?:re|er)|yoga|pilates|swimming)\b/i,
     words: [/\b(gym|fitness|exercise|yoga)\b/i, /\b(sports?|wellbeing|health\w*)\b/i] },
 ];
 const isDefaultId = (id) => /^[a-z]+\.[a-z]+$/.test(id);
 const STOP = new Set(['and', 'the', 'for', 'other', 'general', 'stuff', 'things', 'shop', 'shops', 'shopping', 'bills', 'misc']);
+const visibleId = (id) => { const c = categoryById(id); return c && !c.hidden ? id : null; };
 
 // Your visible subcategories, the ones you made first.
 function ownSubs() {
@@ -276,27 +327,46 @@ function ownSubs() {
   return [...all.filter((s) => !isDefaultId(s.id)), ...all.filter((s) => isDefaultId(s.id))];
 }
 
-export function hintCategory(name) {
-  const text = String(name || '');
+// Best guess at a category from the shop name and any other text on the line (town, country, payment type).
+// `more` is extra text that helps but isn't the shop itself, e.g. Aqua's note column.
+export function hintCategory(name, more = '') {
+  const strip = (t) => String(t || '').replace(/\s+(dd|ddr|ft|bgc|obp|bp|vis|cr|dr|fir|first|bbp|bcc|clp|so|tfr)\s*$/i, '');
+  const text = `${strip(name)} ${String(more || '')}`.replace(/[_*]/g, ' ').replace(/\s+/g, ' ');
+  if (/\b(non-sterling|foreign exchange|conversion charge|fx fee)\b/i.test(text)) return visibleId('travel.fees');
+  // Card spending in another country (shown at the end of the line) is holiday spending.
+  if (isAbroad(name, more) && !/\b(remitly|western union|moneygram|worldremit|wise)\b/i.test(text)) { const h = visibleId('travel.holiday'); if (h) return h; }
   const subs = ownSubs();
   for (const f of FAMILIES) {
     if (!f.shops.test(text)) continue;
     for (const w of f.words) { const s = subs.find((x) => w.test(x.name)); if (s) return s.id; }
     for (const w of f.words) { const s = subs.find((x) => w.test(x.groupName)); if (s) return s.id; }
-    const fb = f.fallback && categoryById(f.fallback);
-    return fb && !fb.hidden ? f.fallback : null;
+    return f.fallback ? visibleId(f.fallback) : null;
   }
-  for (const [re, id] of CATEGORY_HINTS) if (re.test(text)) return id;
   // A word from the name of a subcategory you made (e.g. "Church", "Nursery") appearing in the shop name.
   for (const s of subs.filter((x) => !isDefaultId(x.id))) {
     const words = String(s.name).toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !STOP.has(w));
     if (words.some((w) => new RegExp(`\\b${w}s?\\b`, 'i').test(text))) return s.id;
   }
+  for (const [re, id] of CATEGORY_HINTS) if (re.test(text)) return visibleId(id) || null;
   return null;
 }
 
-const TRANSFER_RE = /\b(transfer|tfr|trf|internal|between accounts|to pot|from pot|savings|save the change|round ?up|isa)\b/i;
+const TRANSFER_RE = /\b(transfer|tfr|trf|internal|between accounts|to pot|from pot|savings|save the change|round ?up|isa|moneybox|loan capital|loan drawdown|drawdown)\b/i;
 const CARD_PAYMENT_RE = /\b(payment received|thank you|payment - thank|direct debit payment|dd payment|payment thank)\b/i;
+
+const PAY_WORDS = /\b(card|credit|mastercard|visa|payment|repay\w*|loan|transfer|tfr|bbp|dd|ddr|ft|obp|bp|savings|isa)\b/;
+// One of your accounts named in the line: every word of its nickname appears ("Sree Barclays", "Moneybox").
+function namedAccount(desc, accounts) {
+  const text = ` ${String(desc || '').toLowerCase().replace(/\bm\s*\+\s*s\b/g, 'm&s').replace(/[^a-z0-9&]+/g, ' ')} `;
+  const hits = accounts.filter((a) => {
+    const words = String(a.name || '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').split(' ').filter((w) => w.length >= 2);
+    if (!words.length || !words.every((w) => text.includes(` ${w} `))) return false;
+    // A one-word nickname ("M&S", "Moneybox") also needs a payment word, so "M&S Simply Food" stays a shop.
+    return words.length > 1 || PAY_WORDS.test(text);
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
 
 // ---------- building the import ----------
 // Each row becomes an item with a suggested type and category and a status:
@@ -320,7 +390,13 @@ export function buildImport(read, ctx) {
     || others.some((a) => nameMatches(d, a.name) || (a.bank && nameMatches(d, a.bank)));
 
   return read.rows.map((r, i) => {
-    const shop = cleanShop(r.desc) || (r.flow > 0 ? 'Money in' : 'Money out');
+    // Shop name without the country code a card line ends with ("Grab Ha Noi VN" → "Grab Ha Noi").
+    const country = countryOf(r.desc);
+    const cleaned = cleanShop(r.desc);
+    const shop = (country ? cleaned.replace(new RegExp(`\\s+${country}$`, 'i'), '') : cleaned) || (r.flow > 0 ? 'Money in' : 'Money out');
+    const guess = () => hintCategory(r.desc, r.extra);
+    // Reads like a payment rather than a shop: a payment word, or no shop guess at all.
+    const payLine = PAY_WORDS.test(` ${String(r.desc).toLowerCase().replace(/[^a-z0-9&]+/g, ' ')} `) || !guess();
     const amount = Math.abs(r.flow);
     const item = {
       key: `r${i}`, line: r.line, date: r.date, raw: cleanShop(r.desc), shop, amount, dir: r.flow > 0 ? 'in' : 'out',
@@ -336,17 +412,20 @@ export function buildImport(read, ctx) {
       // 2. a bill or repayment you've set up
       const bill = bills.find((b) => !b.archived && b.accountId === account.id && (nameMatches(shop, billKey(b)) || nameMatches(shop, b.name)));
       if (bill && bill.kind === 'repayment') return { ...item, type: 'transfer', toAccountId: bill.toAccountId, billId: bill.id, shop: '', note: bill.name, why: `Repayment: ${bill.name}` };
-      if (bill) return { ...item, shop: bill.shop || bill.name, categoryId: bill.categoryId || hintCategory(shop) || '', billId: bill.id, status: bill.categoryId || hintCategory(shop) ? 'ready' : 'needs', include: !!(bill.categoryId || hintCategory(shop)), why: `Bill: ${bill.name}` };
+      if (bill) { const c = bill.categoryId || guess() || ''; return { ...item, shop: bill.shop || bill.name, categoryId: c, billId: bill.id, status: c ? 'ready' : 'needs', include: !!c, why: `Bill: ${bill.name}` }; }
       // 3. paying off one of your cards or loans
-      const debt = !isDebt(account) && debts.find((a) => nameMatches(shop, a.name) || (a.bank && nameMatches(shop, a.bank)));
+      // (a line that reads like a shop, e.g. "M&S Simply Food" with an M&S card, needs a payment word too)
+      const debt = !isDebt(account) && payLine && debts.find((a) => nameMatches(shop, a.name) || (a.bank && nameMatches(shop, a.bank)));
       if (debt) return { ...item, type: 'transfer', toAccountId: debt.id, shop: '', why: `Paying ${debt.name}` };
-      // 4. money to your own accounts
-      if (TRANSFER_RE.test(r.desc) || ownName(r.desc)) return { ...item, type: 'transfer', shop: '', note: shop, status: 'transfer', include: false, why: 'Looks like a transfer' };
+      // 4. money to your own accounts: named in the line, or it just looks like a transfer
+      const own = namedAccount(r.desc, others);
+      if (own) return { ...item, type: 'transfer', toAccountId: own.id, shop: '', note: shop, why: `To ${own.name}` };
+      if (TRANSFER_RE.test(r.desc) || (ownName(r.desc) && payLine)) return { ...item, type: 'transfer', shop: '', note: shop, status: 'transfer', include: false, why: 'Looks like a transfer' };
       // 5. a shop you've used before, then common shop names
       const seen = known.find((k) => k.type === 'spend' && k.categoryId && nameMatches(shop, k.shop));
       if (seen && categoryById(seen.categoryId) && !categoryById(seen.categoryId).hidden) return { ...item, shop: seen.shop, categoryId: seen.categoryId, why: 'You used this shop before' };
-      const hint = hintCategory(shop);
-      if (hint && categoryById(hint) && !categoryById(hint).hidden) return { ...item, categoryId: hint, why: 'Guessed from the name' };
+      const hint = guess();
+      if (hint) return { ...item, categoryId: hint, why: isAbroad(r.desc, r.extra) && hint === 'travel.holiday' ? 'Spent abroad' : 'Guessed from the name' };
       return { ...item, status: 'needs', include: false, why: 'Choose a category' };
     }
     // Money in
@@ -354,6 +433,8 @@ export function buildImport(read, ctx) {
       if (CARD_PAYMENT_RE.test(r.desc) || TRANSFER_RE.test(r.desc)) return { ...item, type: 'transfer', shop: '', note: 'Card payment', status: 'transfer', include: false, why: 'Card payment: usually entered from the bank side' };
       return { ...item, type: 'adjust', shop: '', note: `Refund · ${shop}`, why: 'Refund' };
     }
+    const from = namedAccount(r.desc, others);
+    if (from) return { ...item, type: 'transfer', fromAccountId: from.id, shop: '', note: shop, why: `From ${from.name}` };
     if (TRANSFER_RE.test(r.desc) || ownName(r.desc)) return { ...item, type: 'transfer', shop: '', note: shop, status: 'transfer', include: false, why: 'Looks like a transfer' };
     return { ...item, categoryId: incomeCategory, note: shop, shop: '', why: 'Money in' };
   });
