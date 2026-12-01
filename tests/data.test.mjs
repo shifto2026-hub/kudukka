@@ -384,6 +384,30 @@ assert.equal(CSV.hintCategory('Shell Staplehurst'), 'car.fuel');
 assert.equal(CSV.hintCategory('EE Limited'), 'bills.phones');
 assert.equal(CSV.hintCategory('Coffee Beans Ltd'), 'food.eatingout');
 assert.equal(CSV.hintCategory('Peep Show'), null, 'short names only as whole words');
+// Health and beauty: default home, then your own categories once you make them
+assert.equal(CSV.hintCategory('BOOTS 1234'), 'shopping.personal');
+assert.equal(CSV.hintCategory('Specsavers Maidstone'), null);
+D.setCategories([
+  { id: 'g:hb-x1', kind: 'group', name: 'Health&Beauty', order: 60 },
+  { id: 's:pharm-a1', kind: 'sub', parent: 'g:hb-x1', name: 'Pharmacy and medicine' },
+  { id: 's:hair-a2', kind: 'sub', parent: 'g:hb-x1', name: 'Hair and beauty' },
+  { id: 's:dent-a3', kind: 'sub', parent: 'g:hb-x1', name: 'Dentist and optician' },
+  { id: 's:gym-a4', kind: 'sub', parent: 'g:hb-x1', name: 'Gym and fitness' },
+  { id: 's:church-a5', kind: 'sub', parent: 'other', name: 'Church' },
+  { id: 'shopping.personal', kind: 'sub', parent: 'shopping', name: 'Personal care', hidden: true },
+]);
+assert.equal(CSV.hintCategory('BOOTS 1234'), 's:pharm-a1');
+assert.equal(CSV.hintCategory('Boots Opticians'), 's:dent-a3');
+assert.equal(CSV.hintCategory('Specsavers Maidstone'), 's:dent-a3');
+assert.equal(CSV.hintCategory('TONI&GUY HAIRDRESSERS'), 's:hair-a2');
+assert.equal(CSV.hintCategory('PUREGYM LTD'), 's:gym-a4');
+assert.equal(CSV.hintCategory('ST MARYS CHURCH'), 's:church-a5');
+assert.equal(CSV.hintCategory('Tesco Stores'), 'food.groceries', 'other guesses unchanged');
+D.setCategories([
+  { id: 'shopping.personal', kind: 'sub', parent: 'shopping', name: 'Personal care', hidden: true },
+]);
+assert.equal(CSV.hintCategory('Superdrug'), null, 'hidden home and no own category: ask');
+D.setCategories([]);
 
 // Real-world layouts (made-up values): column detection and reading
 const layouts = {

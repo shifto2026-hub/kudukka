@@ -21,7 +21,7 @@ Hosted on GitHub Pages at https://shifto2026-hub.github.io/kudukka (repo is publ
 
 ## Files
 - `js/data.js` — pure helpers (people, categories, money, dates, balances, month totals). Keep it free of Firebase so it stays testable.
-- `js/bankcsv.js` — Phase 5 bank CSV import: parsing, column detection (Monzo, Starling, Nationwide, Lloyds/Halifax, Barclays, HSBC, Amex, Revolut…), shop cleaning, category hints, duplicate/transfer detection. Pure, no Firebase.
+- `js/bankcsv.js` — Phase 5 bank CSV import: parsing, column detection (Monzo, Starling, Nationwide, Lloyds/Halifax, Barclays, HSBC, Amex, Revolut…), shop cleaning, category hints (health, beauty and fitness shops go to Sha's own categories by name; a word from a custom subcategory name in the shop also matches), duplicate/transfer detection. Pure, no Firebase.
 - `js/calc.js` — safe calculator for the amount box (no `eval`).
 - `js/firebase.js` — Firebase init and thin wrappers.
 - `js/app.js` — state, rendering (template strings), events (delegated `data-act`).

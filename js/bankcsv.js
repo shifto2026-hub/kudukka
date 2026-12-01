@@ -1,7 +1,7 @@
 // Phase 5: reading bank statement CSV files.
 // Pure functions only (no Firebase), so they can be tested. Nothing here keeps sort codes or account numbers:
 // only the date, a cleaned shop name and the amount become entries.
-import { shopKey, categoryById, monthOf, isDebt, billKey } from './data.js';
+import { shopKey, categoryById, monthOf, isDebt, billKey, spendGroups, visibleSubs } from './data.js';
 
 // ---------- CSV ----------
 export function parseCSV(text) {
@@ -248,14 +248,50 @@ export const CATEGORY_HINTS = [
   [/\b(bt|sky|virgin media|talktalk|plusnet|hyperoptic|community fibre|vodafone broadband|broadband)\b/i, 'bills.broadband'],
   [/\b(ee|vodafone|o2|three|giffgaff|lebara|lyca|lycamobile|voxi|id mobile|smarty|tesco mobile)\b/i, 'bills.phones'],
   [/\b(aviva|admiral|direct line|lv|hastings|churchill|axa|insurance)\b/i, 'bills.insurance'],
-  [/\b(boots|superdrug|savers|barbers?|hair|salon)\b/i, 'shopping.personal'],
+  [/\b(savers)\b/i, 'shopping.personal'],
   [/\b(primark|next|h&m|zara|tk maxx|matalan|uniqlo|new look|river island|sports direct|jd sports|clothing)\b/i, 'shopping.clothes'],
   [/\b(amazon|argos|ikea|b&q|wilko|the range|dunelm|home bargains|b&m|poundland|currys|screwfix|homebase)\b/i, 'shopping.household'],
   [/\b(moonpig|card factory|interflora|clintons)\b/i, 'shopping.gifts'],
   [/\b(interest|overdraft fee|late fee|charge for|annual fee)\b/i, 'bills.interest'],
 ];
+
+// Health, beauty and fitness go into whichever of your own categories fits, found by its name
+// (e.g. a "Pharmacy" or "Hair and beauty" subcategory you made). `words` runs from most to least specific.
+const FAMILIES = [
+  { shops: /\b(dental|dentists?|orthodont\w*|opticians?|specsavers|vision express|optical|eye care)\b/i,
+    words: [/\b(dent\w*|optic\w*|eyes?)\b/i, /\b(health\w*|medic\w*)\b/i] },
+  { shops: /\b(pharmacy|chemists?|prescriptions?|boots|superdrug|lloyds ?pharmacy|well pharmacy|day lewis|rowlands|holland (?:&|and) barrett)\b/i,
+    words: [/\b(pharm\w*|medic\w*|chemists?)\b/i, /\b(health\w*)\b/i, /\b(toiletr\w*|personal care)\b/i], fallback: 'shopping.personal' },
+  { shops: /\b(salons?|hair\w*|barbers?|nails?|beauty|spa|lush|sephora|the body shop|space nk|lookfantastic|cult beauty|cosmetics?|lash\w*|brows?)\b/i,
+    words: [/\b(beauty|hair\w*|salons?|cosmetic\w*|make ?up|nails?)\b/i, /\b(skin\w*|grooming|toiletr\w*|personal care)\b/i], fallback: 'shopping.personal' },
+  { shops: /\b(pure ?gym|the gym|gym ?group|david lloyd|nuffield|anytime fitness|everyone active|virgin active|better leisure|fitness|gym|leisure cent(?:re|er)|yoga|pilates)\b/i,
+    words: [/\b(gym|fitness|exercise|yoga)\b/i, /\b(sports?|wellbeing|health\w*)\b/i] },
+];
+const isDefaultId = (id) => /^[a-z]+\.[a-z]+$/.test(id);
+const STOP = new Set(['and', 'the', 'for', 'other', 'general', 'stuff', 'things', 'shop', 'shops', 'shopping', 'bills', 'misc']);
+
+// Your visible subcategories, the ones you made first.
+function ownSubs() {
+  const all = spendGroups().flatMap((g) => visibleSubs(g).map((s) => ({ ...s, groupName: g.name })));
+  return [...all.filter((s) => !isDefaultId(s.id)), ...all.filter((s) => isDefaultId(s.id))];
+}
+
 export function hintCategory(name) {
-  for (const [re, id] of CATEGORY_HINTS) if (re.test(name)) return id;
+  const text = String(name || '');
+  const subs = ownSubs();
+  for (const f of FAMILIES) {
+    if (!f.shops.test(text)) continue;
+    for (const w of f.words) { const s = subs.find((x) => w.test(x.name)); if (s) return s.id; }
+    for (const w of f.words) { const s = subs.find((x) => w.test(x.groupName)); if (s) return s.id; }
+    const fb = f.fallback && categoryById(f.fallback);
+    return fb && !fb.hidden ? f.fallback : null;
+  }
+  for (const [re, id] of CATEGORY_HINTS) if (re.test(text)) return id;
+  // A word from the name of a subcategory you made (e.g. "Church", "Nursery") appearing in the shop name.
+  for (const s of subs.filter((x) => !isDefaultId(x.id))) {
+    const words = String(s.name).toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+    if (words.some((w) => new RegExp(`\\b${w}s?\\b`, 'i').test(text))) return s.id;
+  }
   return null;
 }
 
