@@ -625,4 +625,18 @@ assert.deepEqual(msPlan.overTime.map((d) => d.account.id), ['ms']);
   assert.equal(sree.debts.length, 0);
 }
 
+// Imported-to date after deleting entries
+{
+  const accs = [{ id: 'm', importedTo: '2026-11-30' }, { id: 'b', importedTo: '2026-11-30' }, { id: 'c' }];
+  const tx = [
+    { id: '1', source: 'import', importAccount: 'm', accountId: 'm', date: '2026-10-15' },
+    { id: '2', source: 'import', importAccount: 'm', accountId: 'm', date: '2026-11-20' },
+    { id: '3', source: 'import', importAccount: 'b', accountId: 'b', date: '2026-11-28' },
+    { id: '4', accountId: 'b', date: '2026-11-29' },
+  ];
+  assert.deepEqual(D.importedToAfterDelete(accs, tx, ['2']), [{ id: 'm', before: '2026-11-30', after: '2026-10-15' }]);
+  assert.deepEqual(D.importedToAfterDelete(accs, tx, ['1', '2', '3']), [{ id: 'm', before: '2026-11-30', after: null }, { id: 'b', before: '2026-11-30', after: null }]);
+  assert.deepEqual(D.importedToAfterDelete(accs, tx, ['4']), [], 'manual entries leave it alone');
+}
+
 console.log('All data and calculator tests passed');

@@ -921,6 +921,15 @@ export function importedTo(account, txns = []) {
   }
   return best;
 }
+// After deleting entries: the "imported to" date of each account whose imported entries were deleted.
+export function importedToAfterDelete(accounts, txns, deletedIds) {
+  const gone = new Set(deletedIds);
+  const touched = new Set(txns.filter((t) => gone.has(t.id) && t.source === 'import').map((t) => t.importAccount || t.accountId));
+  const left = txns.filter((t) => !gone.has(t.id));
+  return accounts.filter((a) => touched.has(a.id) && a.importedTo)
+    .map((a) => ({ id: a.id, before: a.importedTo, after: importedTo({ ...a, importedTo: null }, left) }))
+    .filter((x) => x.after !== x.before);
+}
 // Accounts that have been imported before but not up to the end of last month (from the 2nd of the month).
 export function importDue(account, txns, today = todayISO()) {
   const to = importedTo(account, txns);

@@ -7,7 +7,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp,
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, serverTimestamp, writeBatch,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -82,3 +82,18 @@ export const restoreDoc = (name, id, data) => setDoc(doc(col(name), id), data);
 export const saveHouseholdSettings = (settings) => setDoc(householdRef(), { settings, updatedAt: serverTimestamp() }, { merge: true });
 export const mergeDoc = (name, id, data) => setDoc(doc(col(name), id), { ...data, updatedAt: serverTimestamp() }, { merge: true });
 export const removeDoc = (name, id) => deleteDoc(doc(col(name), id));
+// Many at once, in batches (Firestore allows 500 writes per batch).
+export async function removeMany(name, ids) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const b = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => b.delete(doc(col(name), id)));
+    await b.commit();
+  }
+}
+export async function restoreMany(name, items) {
+  for (let i = 0; i < items.length; i += 400) {
+    const b = writeBatch(db);
+    items.slice(i, i + 400).forEach((it) => b.set(doc(col(name), it.id), it.data));
+    await b.commit();
+  }
+}

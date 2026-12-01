@@ -802,6 +802,49 @@ try {
   console.log('0% card checks done');
 } catch (e) { errors.push(`0% card stopped: ${e.message.split('\n')[0]}`); await shot('99-fail-promo'); }
 
+// ---------- select and delete many entries ----------
+try {
+  await go('entries');
+  await click('[data-act="person"][data-p="home"]');
+  await click('[data-act="search-scope"][data-s="all"]');
+  await page.waitForTimeout(100);
+  const before = await page.locator('#results .entry').count();
+  expect(before >= 5, `need entries to delete, got ${before}`);
+  await click('[data-act="sel-start"]');
+  await page.waitForSelector('.sel-card');
+  // tick two by hand, untick one
+  await page.locator('#results [data-act="sel-entry"]').nth(0).click();
+  await page.locator('#results [data-act="sel-entry"]').nth(1).click();
+  await page.locator('#results [data-act="sel-entry"]').nth(1).click();
+  expect((await txt('.sel-bar b')) === '1', 'tapping should tick and untick');
+  // a date range: just today
+  await page.fill('#sel-from', isoShift(0));
+  await page.fill('#sel-to', isoShift(0));
+  await click('[data-act="sel-range"]');
+  await shot('70-select');
+  await click('[data-act="sel-none"]');
+  expect((await txt('.sel-bar b')) === '0', 'untick all');
+  // everything shown
+  await click('[data-act="sel-all"]');
+  expect(Number(await txt('.sel-bar b')) === before, 'tick all should tick every entry shown');
+  await click('[data-act="sel-delete"]');
+  await page.waitForSelector('[data-act="bulk-delete"]');
+  const head = await txt('#sheet-title');
+  await shot('71-delete-confirm');
+  const kept = await page.locator('.sheet .warn-text').count() ? Number((await txt('.sheet .warn-text')).match(/\d+/)[0]) : 0;
+  expect(head.startsWith(`Delete ${before - kept} `), `confirm title: ${head}`);
+  await click('[data-act="bulk-delete"]');
+  await page.waitForTimeout(250);
+  expect(await page.locator('.sel-bar').count() === 0, 'select mode should end after deleting');
+  const after = await page.locator('#results .entry').count();
+  expect(after === kept, `only closed-month entries should remain, got ${after} (kept ${kept})`);
+  // undo brings them all back
+  await click('#toast [data-act="undo"]');
+  await page.waitForTimeout(250);
+  expect(await page.locator('#results .entry').count() === before, 'undo should restore every entry');
+  console.log('Bulk delete checks done');
+} catch (e) { errors.push(`Bulk delete stopped: ${e.message.split('\n')[0]}`); await shot('99-fail-bulk'); }
+
 console.log('Home "left" figure:', big.trim());
 console.log(errors.length ? `ERRORS:\n${errors.join('\n')}` : 'No errors');
 await browser.close();

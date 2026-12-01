@@ -45,3 +45,11 @@ export async function getDoc(ref) { const d = store.get(ref.path); return { exis
 export async function setDoc(ref, data, opts) { store.set(ref.path, opts && opts.merge ? { ...(store.get(ref.path) || {}), ...data } : { ...data }); notify(); }
 export async function updateDoc(ref, data) { store.set(ref.path, { ...(store.get(ref.path) || {}), ...data }); notify(); }
 export async function deleteDoc(ref) { store.delete(ref.path); notify(); }
+export function writeBatch() {
+  const ops = [];
+  return {
+    delete(ref) { ops.push(() => store.delete(ref.path)); },
+    set(ref, data) { ops.push(() => store.set(ref.path, { ...data })); },
+    async commit() { ops.forEach((f) => f()); notify(); },
+  };
+}

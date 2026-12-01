@@ -48,6 +48,7 @@ const S = {
   month: LS.get('month') || D.currentMonth(),
   showArchived: false,
   search: blankSearch(),
+  sel: null, // Entries select mode: { ids: Set, from, to }
   sheet: null, // entry | account | month | filters | trip | group | income
   form: {},
   errors: {},
@@ -447,8 +448,10 @@ function entryRow(t) {
   const amt = t.type === 'spend' ? `−${D.money(t.amount)}` : t.type === 'income' ? `+${D.money(t.amount)}` : t.type === 'adjust' ? `${t.amount >= 0 ? '+' : '−'}${D.money(Math.abs(t.amount))}` : D.money(t.amount);
   const cls = t.type === 'income' ? 'pos' : t.type === 'transfer' || t.type === 'adjust' ? 'quiet' : '';
   const flag = t.flag ? `<span class="flag-note">${icon('flag', 12)} Ask ${D.PEOPLE[t.flagFor] ? D.PEOPLE[t.flagFor].name : ''}${t.flagNote ? `: ${esc(t.flagNote)}` : ''}</span>` : '';
-  return `<li><button type="button" class="entry" data-act="edit-entry" data-id="${t.id}">
-    <span class="gicon" style="background:${v.color}">${icon(v.ic, 18)}</span>
+  const picked = S.sel && S.sel.ids.has(t.id);
+  const lead = S.sel ? `<span class="sel-box${picked ? ' on' : ''}" aria-hidden="true">${picked ? icon('check', 16) : ''}</span>` : '';
+  return `<li><button type="button" class="entry${picked ? ' picked' : ''}" data-act="${S.sel ? 'sel-entry' : 'edit-entry'}" data-id="${t.id}"${S.sel ? ` aria-pressed="${!!picked}"` : ''}>
+    ${lead}<span class="gicon" style="background:${v.color}">${icon(v.ic, 18)}</span>
     <span class="entry-main"><span class="entry-title">${esc(title)}</span><span class="entry-sub">${acc ? ownerDot(acc.owner) : ''}${bits.join(' · ')}</span>${flag}</span>
     <span class="entry-amt ${cls}">${amt}</span>
   </button></li>`;
@@ -508,9 +511,73 @@ function viewEntries() {
     <div class="search-row">
       <label class="search-box" for="q">${icon('search', 18)}<input id="q" type="search" class="bare-input" placeholder="Search shop, note, amount…" autocomplete="off" value="${esc(q.text)}"></label>
       <button type="button" class="btn btn-ghost btn-sm filter-btn${n ? ' on' : ''}" data-act="open-filters" aria-label="Filters${n ? `, ${n} on` : ''}">${icon('filter', 18)}${n ? `<span class="count">${n}</span>` : ''}</button>
+      ${S.sel ? '' : '<button type="button" class="btn btn-ghost btn-sm sel-btn" data-act="sel-start">Select</button>'}
     </div>
-    ${scope}${activeFilterChips()}
-    <div id="results">${entriesResults()}</div>`;
+    ${scope}${activeFilterChips()}${S.sel ? selectTools() : ''}
+    <div id="results">${entriesResults()}</div>${S.sel ? selectBar() : ''}`;
+}
+
+// ----- select and delete many entries -----
+function selectTools() {
+  const list = currentResults();
+  const dates = list.map((t) => t.date).sort();
+  if (!S.sel.from && dates.length) S.sel.from = dates[0];
+  if (!S.sel.to && dates.length) S.sel.to = dates.at(-1);
+  return `<section class="card sel-card">
+    <div class="row-between"><h2 class="h3">Select entries to delete</h2><button type="button" class="link" data-act="sel-cancel">Cancel</button></div>
+    <p class="small muted">Tap entries to tick them, or pick dates. To see everything first, choose Home and All months above.</p>
+    <div class="two-col">
+      <div><label class="label" for="sel-from">From</label><input id="sel-from" name="selFrom" type="date" class="input" value="${esc(S.sel.from || '')}"></div>
+      <div><label class="label" for="sel-to">To</label><input id="sel-to" name="selTo" type="date" class="input" value="${esc(S.sel.to || '')}"></div>
+    </div>
+    <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm grow" data-act="sel-range">Tick these dates</button>
+      <button type="button" class="btn btn-ghost btn-sm grow" data-act="sel-all">Tick all ${list.length}</button></div>
+  </section>`;
+}
+
+function selectBar() {
+  const n = S.sel.ids.size;
+  return `<div class="sel-space"></div><div class="sel-bar" role="region" aria-label="Selected entries"><span><b>${n}</b> ticked</span>
+    ${n ? '<button type="button" class="link" data-act="sel-none">Untick all</button>' : ''}
+    <button type="button" class="btn btn-sm btn-danger-solid" data-act="sel-delete" ${n ? '' : 'disabled'}>${icon('trash', 16)} Delete</button></div>`;
+}
+
+function sheetBulkDelete() {
+  const f = S.form;
+  const n = f.items.length;
+  const dates = f.items.map((t) => t.date).sort();
+  const out = f.items.filter((t) => t.type === 'spend').reduce((s, t) => s + t.amount, 0);
+  const inn = f.items.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+  return `<div class="sheet-head"><h2 class="h2" id="sheet-title">Delete ${n} ${n === 1 ? 'entry' : 'entries'}?</h2><button type="button" class="icon-btn" data-act="sheet-close" aria-label="Close">${icon('x', 22)}</button></div>
+    ${n ? `<p>${dates[0] === dates.at(-1) ? D.dayLabel(dates[0]) : `${D.shortDate(dates[0])} ${dates[0].slice(0, 4)} to ${D.shortDate(dates.at(-1))} ${dates.at(-1).slice(0, 4)}`} · out ${D.money(out)}, in ${D.money(inn)}</p>` : ''}
+    ${f.locked ? `<p class="small warn-text">${f.locked} ${f.locked === 1 ? 'entry is' : 'entries are'} in a closed month and will be kept. Reopen that month first to delete ${f.locked === 1 ? 'it' : 'them'}.</p>` : ''}
+    <p class="small muted">Your accounts and their starting balances stay as they are; only these entries go. You can undo straight after.</p>
+    <div class="sheet-actions"><button type="button" class="btn btn-ghost grow" data-act="sheet-close">Keep them</button>
+      <button type="button" class="btn btn-danger-solid grow" data-act="bulk-delete" ${n ? '' : 'disabled'}>Delete ${n}</button></div>`;
+}
+
+function openBulkDelete() {
+  const all = S.txns.filter((t) => S.sel.ids.has(t.id));
+  const items = all.filter((t) => !D.isClosed(S.months, t.month || D.monthOf(t.date)));
+  openSheet('bulkdel', { items, locked: all.length - items.length });
+}
+
+function bulkDelete() {
+  const items = S.form.items;
+  if (!items.length) return;
+  const ids = items.map((t) => t.id);
+  const backup = items.map(({ id, createdMs, ...data }) => ({ id, data }));
+  const fixes = D.importedToAfterDelete(S.accounts, S.txns, ids);
+  closeSheet();
+  S.sel = null;
+  renderMain();
+  fb.removeMany('transactions', ids)
+    .then(() => Promise.all(fixes.map((x) => fb.mergeDoc('accounts', x.id, { importedTo: x.after || null }))))
+    .catch((x) => { console.error(x); toast("Couldn't delete them all. Check your connection."); });
+  toast(`${ids.length} ${ids.length === 1 ? 'entry' : 'entries'} deleted`, async () => {
+    await fb.restoreMany('transactions', backup);
+    await Promise.all(fixes.map((x) => fb.mergeDoc('accounts', x.id, { importedTo: x.before })));
+  });
 }
 
 // "Imported to 30 Nov" under an account, amber when last month still needs its statement.
@@ -1356,7 +1423,7 @@ function renderSheet() {
   const root = $('#sheet-root');
   if (!root) return;
   if (!S.sheet) { root.innerHTML = ''; return; }
-  const sheets = { entry: sheetEntry, account: sheetAccount, month: sheetMonth, filters: sheetFilters, trip: sheetTrip, group: sheetGroup, income: sheetIncome, bill: sheetBill, payday: sheetPayday, expected: sheetExpected, pot: sheetPot, potmove: sheetPotMove, improw: sheetImpRow };
+  const sheets = { entry: sheetEntry, account: sheetAccount, month: sheetMonth, filters: sheetFilters, trip: sheetTrip, group: sheetGroup, income: sheetIncome, bill: sheetBill, payday: sheetPayday, expected: sheetExpected, pot: sheetPot, potmove: sheetPotMove, improw: sheetImpRow, bulkdel: sheetBulkDelete };
   const body = (sheets[S.sheet] || sheetMonth)();
   const existing = root.querySelector('.sheet');
   if (existing && existing.dataset.kind === S.sheet) {
@@ -2241,7 +2308,7 @@ document.addEventListener('click', async (ev) => {
       if (el.closest('#nav')) S.backTo = null; else if (['bills', 'plan', 'trips', 'categories', 'pots', 'reports', 'import'].includes(el.dataset.v) && !['bills', 'plan', 'pots', 'pot', 'reports', 'close', 'import'].includes(S.view)) S.backTo = S.view;
       if (el.dataset.v === 'import' && S.imp && S.imp.step === 'done') S.imp = { step: 'start', accountId: S.imp.accountId };
       if (el.dataset.v === 'bills' && S.view !== 'bills') { S.billsOffset = 0; S.billsDay = null; }
-      S.view = el.dataset.v; S.viewArg = null; window.scrollTo(0, 0); renderMain(); renderNav();
+      S.view = el.dataset.v; S.viewArg = null; S.sel = null; window.scrollTo(0, 0); renderMain(); renderNav();
       break;
     case 'open-trip': S.view = 'trip'; S.viewArg = el.dataset.id; window.scrollTo(0, 0); renderMain(); renderNav(); break;
     case 'filter-group': S.search = { ...blankSearch(), groupId: el.dataset.id }; S.view = 'entries'; window.scrollTo(0, 0); renderMain(); renderNav(); break;
@@ -2609,6 +2676,23 @@ document.addEventListener('click', async (ev) => {
     }
     case 'save-entry': saveEntry(); break;
     case 'delete-entry': deleteEntry(); break;
+    case 'sel-start': S.sel = { ids: new Set(), from: '', to: '' }; renderMain(); break;
+    case 'sel-cancel': S.sel = null; renderMain(); break;
+    case 'sel-entry': { const id = el.dataset.id; if (S.sel.ids.has(id)) S.sel.ids.delete(id); else S.sel.ids.add(id); renderMain(); break; }
+    case 'sel-all': currentResults().forEach((t) => S.sel.ids.add(t.id)); renderMain(); break;
+    case 'sel-none': S.sel.ids.clear(); renderMain(); break;
+    case 'sel-range': {
+      const { from, to } = S.sel;
+      if (!from || !to) { toast('Choose both dates first.'); break; }
+      const [a, b] = from <= to ? [from, to] : [to, from];
+      const hit = currentResults().filter((t) => t.date >= a && t.date <= b);
+      hit.forEach((t) => S.sel.ids.add(t.id));
+      if (!hit.length) toast('Nothing in those dates here. Try All months.');
+      renderMain();
+      break;
+    }
+    case 'sel-delete': openBulkDelete(); break;
+    case 'bulk-delete': bulkDelete(); break;
     case 'add-account': openSheet('account', newAccountForm()); break;
     case 'edit-account': { const a = accountById(el.dataset.id); if (a) openSheet('account', editAccountForm(a)); break; }
     case 'acc-owner': f.owner = el.dataset.o; renderSheet(); break;
@@ -2656,6 +2740,7 @@ document.addEventListener('input', (ev) => {
     return;
   }
   if (el.name && el.name.startsWith('chk:')) { S.closeDraft[el.name.slice(4)] = el.value; return; }
+  if (S.sel && (el.name === 'selFrom' || el.name === 'selTo')) { S.sel[el.name === 'selFrom' ? 'from' : 'to'] = el.value; return; }
   if (!el.name || !S.sheet) return;
   if (el.name.startsWith('sub:')) {
     const s = S.form.subs && S.form.subs.find((x) => x.key === el.name.slice(4));
