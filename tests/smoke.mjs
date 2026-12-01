@@ -9,6 +9,10 @@ const mock = readFileSync(new URL('./mock-firebase.js', import.meta.url), 'utf8'
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+// A fixed "today" (mid-month, before payday) so the checks don't depend on the real date.
+const TEST_NOW = new Date(process.env.KUDUKKA_TODAY || '2026-11-20T10:00:00');
+await page.clock.setFixedTime(TEST_NOW);
+const now = () => new Date(TEST_NOW);
 const errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
@@ -146,7 +150,7 @@ await page.waitForSelector('#main .me', { timeout: 5000 }).catch(() => errors.pu
 
 // ======================= Phase 2 =======================
 const expect = (cond, msg) => { if (!cond) errors.push(msg); };
-const isoShift = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const isoShift = (days) => { const d = now(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const go = async (v) => { await click(`#nav [data-act="nav"][data-v="${v}"]`); await page.waitForTimeout(80); };
 
 // 0. An old Phase 1-style entry (no shop, trip or flag fields) still shows and edits
@@ -392,7 +396,7 @@ expect(await page.locator('h3.day').count() === 1, 'calendar day not opened');
 await shot('35-bills-calendar');
 await click('[data-act="bills-mode"][data-m="list"]');
 await click('[data-act="bills-win"][data-d="1"]');
-expect((await txt('.win-title b')).startsWith('Bills in ') && !(await txt('.win-title b')).includes(new Date().toLocaleString('en-GB', { month: 'long' })), `next month not shown: ${await txt('.win-title b')}`);
+expect((await txt('.win-title b')).startsWith('Bills in ') && !(await txt('.win-title b')).includes(now().toLocaleString('en-GB', { month: 'long' })), `next month not shown: ${await txt('.win-title b')}`);
 await click('[data-act="bills-win"][data-d="-1"]');
 
 // 8. Payday plan
@@ -547,6 +551,20 @@ try {
   await page.waitForTimeout(100);
   expect(!(await page.textContent('#main')).includes('Who spent'), 'Who spent shows only on Home');
   await click('[data-act="person"][data-p="home"]');
+  await click('[data-act="report-mode"][data-m="money"]');
+  await page.waitForTimeout(150);
+  {
+    const body = await page.textContent('#main');
+    expect(body.includes('What you have, minus what you owe'), 'money summary hero missing');
+    expect(body.includes('Month by month'), 'money summary history missing');
+    expect(body.includes('Owed on credit cards'), 'money summary debts line missing');
+  }
+  await shot('46-report-money');
+  await click('[data-act="person"][data-p="sha"]');
+  await page.waitForTimeout(100);
+  expect((await page.textContent('#main')).includes('for Sha'), 'money summary should follow the person switch');
+  await click('[data-act="person"][data-p="home"]');
+  await click('[data-act="report-mode"][data-m="month"]');
 
   // 5. Close last month (start two accounts earlier so they existed at the end of last month)
   await go('home');
@@ -728,7 +746,7 @@ try {
 } catch (e) { errors.push(`Phase 5 stopped: ${e.message.split('\n')[0]}`); await shot('99-fail-5'); }
 // ======================= 0% card paid off over time =======================
 try {
-  const ym = (k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const ym = (k) => { const d = now(); d.setDate(1); d.setMonth(d.getMonth() + k); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
   await go('accounts');
   await click('#main [data-act="add-account"]');
   await click('[data-act="acc-type"][data-t="credit"]');

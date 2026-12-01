@@ -598,6 +598,54 @@ export function debtsList(accounts, txns, bills, today = todayISO()) {
     .sort((x, y) => y.apr - x.apr || x.owed - y.owed);
 }
 
+// ---------- money summary ----------
+// What you have minus what you owe: Home = every account, Sree/Sha = their own accounts.
+// History is the same figure at each month end, from the month every account here had started.
+export function moneySummary({ accounts, txns, bills = [], pots = [], potMoves = [], person = 'home', today = todayISO(), months = 12 }) {
+  const mine = (a) => person === 'home' || a.owner === person;
+  const live = accounts.filter((a) => !a.archived && mine(a));
+  const ids = new Set(live.map((a) => a.id));
+  const bal = Object.fromEntries(live.map((a) => [a.id, balanceOf(a, txns)]));
+  const rows = (test) => live.filter(test).map((a) => ({ account: a, balance: bal[a.id] })).sort((x, y) => y.balance - x.balance);
+  const current = rows(isSpendable);
+  const savings = rows(isSaving);
+  const sum = (list) => list.reduce((n, x) => n + x.balance, 0);
+  const owedOn = (type) => live.filter((a) => a.type === type).reduce((n, a) => n + Math.max(0, -bal[a.id]), 0);
+  const haveCurrent = sum(current);
+  const haveSavings = sum(savings);
+  const inCredit = live.filter(isDebt).reduce((n, a) => n + Math.max(0, bal[a.id]), 0);
+  const owedCards = owedOn('credit');
+  const owedLoans = owedOn('loan');
+  const have = haveCurrent + haveSavings + inCredit;
+  const owed = owedCards + owedLoans;
+  const net = have - owed;
+
+  const debts = debtsList(accounts, txns, bills, today).filter((d) => ids.has(d.account.id));
+  const monthly = debts.reduce((n, d) => n + (d.payment || 0), 0);
+  const noPlan = debts.filter((d) => d.months === null || d.months === undefined);
+  const clearMonths = debts.length && !noPlan.length ? Math.max(...debts.map((d) => d.months)) : null;
+
+  const accById = Object.fromEntries(accounts.map((a) => [a.id, a]));
+  const potsTotal = pots.filter((p) => !p.archived && (person === 'home' || (accById[p.accountId] && accById[p.accountId].owner === person)))
+    .reduce((n, p) => n + potBalance(p, potMoves), 0);
+
+  const startsFrom = live.reduce((d, a) => (a.openingDate && a.openingDate > d ? a.openingDate : d), '0000-00-00');
+  const nowMonth = monthOf(today);
+  const history = [];
+  for (let k = months; k >= 1; k--) {
+    const m = shiftMonth(nowMonth, -k);
+    const end = monthEnd(m);
+    if (end < startsFrom || !live.length) continue;
+    history.push({ month: m, net: live.reduce((n, a) => n + balanceOf(a, txns, end), 0) });
+  }
+  history.push({ month: nowMonth, net, now: true });
+  history.forEach((h, i) => { h.change = i ? h.net - history[i - 1].net : null; });
+
+  const hasCards = live.some((a) => a.type === 'credit');
+  const hasLoans = live.some((a) => a.type === 'loan');
+  return { hasCards, hasLoans, current, savings, haveCurrent, haveSavings, inCredit, have, owedCards, owedLoans, owed, net, debts, monthly, noPlan, clearMonths, potsTotal, history, startsFrom };
+}
+
 // Per account: can it cover the bills it pays before the next payday?
 export function debitGuard(accounts, txns, winBills) {
   return accounts.filter((a) => !a.archived && !isDebt(a)).map((a) => {

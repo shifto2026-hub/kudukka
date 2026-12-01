@@ -606,7 +606,7 @@ function viewMore() {
       <li><button type="button" class="entry" data-act="nav" data-v="plan"><span class="gicon plain">${icon('income', 18)}</span><span class="entry-main"><span class="entry-title">Payday plan</span><span class="entry-sub">Free to plan, safe to spend, suggestions</span></span>${icon('right', 18)}</button></li>
       <li><button type="button" class="entry" data-act="nav" data-v="bills"><span class="gicon plain">${icon('bills', 18)}</span><span class="entry-main"><span class="entry-title">Bills and repayments</span><span class="entry-sub">${liveBills().length ? `${liveBills().length} regular ${liveBills().length === 1 ? 'bill' : 'bills'}` : 'Rent, energy, loans and subscriptions'}</span></span>${icon('right', 18)}</button></li>
       <li><button type="button" class="entry" data-act="nav" data-v="pots"><span class="gicon plain">${icon('pot', 18)}</span><span class="entry-main"><span class="entry-title">Pots</span><span class="entry-sub">${livePots().length ? `${livePots().length} ${livePots().length === 1 ? 'pot' : 'pots'} · ${D.money(livePots().reduce((n, p) => n + D.potBalance(p, S.potMoves), 0))}` : 'Optional: save for a holiday or yearly bills'}</span></span>${icon('right', 18)}</button></li>
-      <li><button type="button" class="entry" data-act="nav" data-v="reports"><span class="gicon plain">${icon('chart', 18)}</span><span class="entry-main"><span class="entry-title">Reports</span><span class="entry-sub">Month and year, by category, person and shop</span></span>${icon('right', 18)}</button></li>
+      <li><button type="button" class="entry" data-act="nav" data-v="reports"><span class="gicon plain">${icon('chart', 18)}</span><span class="entry-main"><span class="entry-title">Reports</span><span class="entry-sub">Month, year, and all your money and debts</span></span>${icon('right', 18)}</button></li>
       <li><button type="button" class="entry" data-act="open-close" data-m=""><span class="gicon plain">${icon('check', 18)}</span><span class="entry-main"><span class="entry-title">Close the month</span><span class="entry-sub">Check balances, sort the last few, lock it</span></span>${icon('right', 18)}</button></li>
       <li><button type="button" class="entry" data-act="nav" data-v="import"><span class="gicon plain">${icon('upload', 18)}</span><span class="entry-main"><span class="entry-title">Import a bank statement</span><span class="entry-sub">Add entries from a CSV file</span></span>${icon('right', 18)}</button></li>
       <li><button type="button" class="entry" data-act="nav" data-v="trips"><span class="gicon plain">${icon('travel', 18)}</span><span class="entry-main"><span class="entry-title">Trips</span><span class="entry-sub">${activeTrips().length ? `${activeTrips().length} ${activeTrips().length === 1 ? 'trip' : 'trips'}` : 'Track a holiday as one total'}</span></span>${icon('right', 18)}</button></li>
@@ -1019,8 +1019,56 @@ function viewReports() {
   if (!R.month) R.month = S.month;
   if (!R.year) R.year = Number(R.month.slice(0, 4));
   return `${subhead('Reports', 'more')}${personSwitch()}
-    <div class="segs two" role="group" aria-label="Report"><button type="button" class="seg${R.mode === 'month' ? ' on' : ''}" data-act="report-mode" data-m="month">Month</button><button type="button" class="seg${R.mode === 'year' ? ' on' : ''}" data-act="report-mode" data-m="year">Year</button></div>
-    ${R.mode === 'year' ? reportYearView() : reportMonthView()}`;
+    <div class="segs rep" role="group" aria-label="Report">${[['month', 'Month'], ['year', 'Year'], ['money', 'Money']].map(([k, label]) => `<button type="button" class="seg${R.mode === k ? ' on' : ''}" data-act="report-mode" data-m="${k}" aria-pressed="${R.mode === k}">${label}</button>`).join('')}</div>
+    ${R.mode === 'money' ? reportMoneyView() : R.mode === 'year' ? reportYearView() : reportMonthView()}`;
+}
+
+// Money summary: everything you have, everything you owe, and how the difference moves month to month.
+function reportMoneyView() {
+  const s = D.moneySummary({ accounts: S.accounts, txns: S.txns, bills: S.bills, pots: S.pots, potMoves: S.potMoves, person: S.person });
+  const who = S.person === 'home' ? 'together' : `for ${D.PEOPLE[S.person].name}`;
+  if (!s.current.length && !s.savings.length && !s.debts.length && !s.owed) {
+    return `<section class="card"><p class="muted">Add your accounts, cards and loans to see everything in one place.</p>
+      <button type="button" class="btn btn-primary btn-block" data-act="nav" data-v="accounts">Go to accounts</button></section>`;
+  }
+  const accLi = (x) => `<li><button type="button" class="entry" data-act="edit-account" data-id="${x.account.id}">
+    <span class="gicon" style="background:${D.PEOPLE[x.account.owner].color};color:${D.PEOPLE[x.account.owner].ink}">${icon('bank', 18)}</span>
+    <span class="entry-main"><span class="entry-title">${esc(x.account.name)}</span><span class="entry-sub">${D.PEOPLE[x.account.owner].name} · ${esc(x.account.bank || D.ACCOUNT_TYPES[x.account.type])}</span></span>
+    <span class="entry-amt ${x.balance < 0 ? 'neg' : ''}">${D.money(x.balance)}</span></button></li>`;
+  const debtLi = (d) => {
+    const rate = d.promo && d.promo.state !== 'ended' && d.promo.until ? `0% until ${D.monthShort(d.promo.until)}` : d.apr ? `${d.apr}% APR` : d.promo ? '0%' : 'No rate set';
+    const free = d.months ? `Debt-free ${D.monthShort(D.shiftMonth(D.currentMonth(), d.months))}` : '';
+    return `<li><button type="button" class="entry" data-act="edit-account" data-id="${d.account.id}">
+      <span class="gicon" style="background:${D.PEOPLE[d.account.owner].color};color:${D.PEOPLE[d.account.owner].ink}">${icon(d.account.type === 'loan' ? 'loan' : 'card', 18)}</span>
+      <span class="entry-main"><span class="entry-title">${esc(d.account.name)}</span>
+        <span class="entry-sub">${rate}${d.payment ? ` · ${D.money(d.payment)} a month` : ''}</span>
+        ${free ? `<span class="entry-sub ok-text">${free}</span>` : d.account.type === 'credit' && !D.isOverTime(d.account) ? '<span class="entry-sub">Cleared each month</span>' : '<span class="entry-sub">Add its repayment in Bills for a debt-free date</span>'}</span>
+      <span class="entry-amt">${D.money(d.owed)}</span></button></li>`;
+  };
+  const hist = s.history.slice().reverse();
+  const firstEnd = s.startsFrom > '0000' ? D.monthLabel(D.monthOf(s.startsFrom)) : '';
+  return `<section class="card hero">
+      <span class="muted small">What you have, minus what you owe, ${who}</span>
+      <span class="big" style="color:${s.net >= 0 ? 'var(--olive)' : 'var(--rust)'}">${s.net < 0 ? '−' : ''}${D.money(Math.abs(s.net))}</span>
+      <ul class="calc-list">
+        <li><span>In current accounts and cash</span><b>+${D.money(s.haveCurrent)}</b></li>
+        ${s.savings.length ? `<li><span>In savings and ISAs</span><b>+${D.money(s.haveSavings)}</b></li>` : ''}
+        ${s.inCredit ? `<li><span>In credit on cards</span><b>+${D.money(s.inCredit)}</b></li>` : ''}
+        ${s.owedCards || s.hasCards ? `<li><span>Owed on credit cards</span><b>−${D.money(s.owedCards)}</b></li>` : ''}
+        ${s.owedLoans || s.hasLoans ? `<li><span>Owed on loans and finance</span><b>−${D.money(s.owedLoans)}</b></li>` : ''}
+      </ul>
+      ${s.net < 0 && s.owedLoans ? '<span class="small muted">Below zero is normal while a loan is being paid off. Every repayment moves this up.</span>' : ''}
+      ${s.potsTotal ? `<span class="small muted">${D.money(s.potsTotal)} of this is set aside in pots. Pots are inside your accounts, so they aren't counted twice.</span>` : ''}
+    </section>
+    ${s.debts.length ? `<h3 class="day">What you owe</h3>
+      <ul class="entries card tight wrap">${s.debts.map(debtLi).join('')}</ul>
+      ${s.monthly ? `<p class="small muted pad">${D.money(s.monthly)} a month in repayments${s.clearMonths ? ` · all clear by ${D.monthLabel(D.shiftMonth(D.currentMonth(), s.clearMonths))} at this rate` : ''}.</p>` : ''}` : ''}
+    ${s.current.length ? `<h3 class="day">Current accounts and cash</h3><ul class="entries card tight">${s.current.map(accLi).join('')}</ul>` : ''}
+    ${s.savings.length ? `<h3 class="day">Savings and ISAs</h3><ul class="entries card tight">${s.savings.map(accLi).join('')}</ul>` : ''}
+    <section class="card"><h2 class="h3">Month by month</h2>
+      <ul class="calc-list">${hist.map((h) => `<li><span>${h.now ? 'Now' : `End of ${D.monthShort(h.month)}`}${h.change !== null && h.change !== 0 ? ` <span class="small ${h.change > 0 ? 'ok-text' : 'warn-text'}">${h.change > 0 ? '▲' : '▼'} ${D.money(Math.abs(h.change))}</span>` : ''}</span><b>${h.net < 0 ? '−' : ''}${D.money(Math.abs(h.net))}</b></li>`).join('')}</ul>
+      ${s.history.length < 2 ? `<p class="small muted">A new line is added at the end of each month${firstEnd ? `, starting at the end of ${firstEnd}` : ''}. If it keeps rising, you're on track.</p>` : '<p class="small muted">Going up means you own more than you owe. Paying off debt counts as going up too.</p>'}
+    </section>`;
 }
 
 // ======================= Phase 4: close the month =======================

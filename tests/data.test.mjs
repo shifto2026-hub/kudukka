@@ -562,4 +562,43 @@ assert.equal(msPlan.suggestions.find((x) => x.kind === 'promo').amount, 12500);
 assert.equal(msPlan.suggestions.find((x) => x.kind === 'debt').debt.account.id, 'car');
 assert.deepEqual(msPlan.overTime.map((d) => d.account.id), ['ms']);
 
+// Money summary
+{
+  const accs = [
+    { id: 'cur', type: 'current', owner: 'sha', openingBalance: 100000, openingDate: '2026-10-01' },
+    { id: 'sav', type: 'savings', owner: 'sree', openingBalance: 500000, openingDate: '2026-10-01' },
+    { id: 'cc', type: 'credit', owner: 'sha', openingBalance: -20000, openingDate: '2026-10-01' },
+    { id: 'car', type: 'loan', owner: 'sha', apr: 7.1, openingBalance: -800000, openingDate: '2026-11-01' },
+    { id: 'old', type: 'current', owner: 'sha', openingBalance: 99999, archived: true },
+  ];
+  const tx = [
+    { type: 'spend', amount: 5000, date: '2026-11-10', month: '2026-11', accountId: 'cur' },
+    { type: 'transfer', amount: 35773, date: '2026-11-28', month: '2026-11', accountId: 'cur', toAccountId: 'car' },
+  ];
+  const bills = [{ id: 'b1', kind: 'repayment', amount: 35773, toAccountId: 'car', accountId: 'cur', freq: 'monthly', dueDay: 28 }];
+  const pots = [{ id: 'p1', accountId: 'sav' }];
+  const moves = [{ potId: 'p1', amount: 20000 }];
+  const s = D.moneySummary({ accounts: accs, txns: tx, bills, pots, potMoves: moves, person: 'home', today: '2026-12-01' });
+  assert.equal(s.haveCurrent, 100000 - 5000 - 35773);
+  assert.equal(s.haveSavings, 500000);
+  assert.equal(s.owedCards, 20000);
+  assert.equal(s.owedLoans, 800000 - 35773);
+  assert.equal(s.net, s.have - s.owed);
+  assert.equal(s.potsTotal, 20000);
+  assert.equal(s.monthly, 35773);
+  assert.equal(s.noPlan.length, 1); // the card has no repayment bill
+  assert.equal(s.clearMonths, null);
+  // History starts at the first month end when every account had started (car loan: 1 Nov).
+  assert.deepEqual(s.history.map((h) => h.month), ['2026-11', '2026-12']);
+  assert.equal(s.history[0].net, s.net);
+  assert.equal(s.history[1].change, 0);
+  const sha = D.moneySummary({ accounts: accs, txns: tx, bills, pots, potMoves: moves, person: 'sha', today: '2026-12-01' });
+  assert.equal(sha.haveSavings, 0);
+  assert.equal(sha.potsTotal, 0);
+  assert.equal(sha.current.length, 1); // archived account left out
+  const sree = D.moneySummary({ accounts: accs, txns: tx, bills, pots, potMoves: moves, person: 'sree', today: '2026-12-01' });
+  assert.equal(sree.net, 500000);
+  assert.equal(sree.debts.length, 0);
+}
+
 console.log('All data and calculator tests passed');

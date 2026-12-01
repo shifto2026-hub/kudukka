@@ -16,6 +16,7 @@ Hosted on GitHub Pages at https://shifto2026-hub.github.io/kudukka (repo is publ
 - Credit cards may be `overTime: true` with `promoUntil` (YYYY-MM, last month of a 0% offer) and `apr` = the rate after it (24 Nov: Sha's M&S card). Over-time cards are NOT counted in full in the payday plan; their repayment bill counts instead, like a loan. `promoStatus()` gives the monthly amount that clears it by the offer end; the plan suggests topping up a short one before extra off interest-charging debt; `aprNow()` is 0 during the offer.
 - Category subs may carry `need` (bool) for the 50/30/20 report; missing → `defaultNeed()` in `js/data.js`.
 - Imported entries (Phase 5) carry `source: 'import'` and `importAccount` (the account whose file they came from). Accounts store `importedTo` (last date of the latest file) and `importedAt`; see `importedTo()` / `importDue()` in `js/data.js`. Import keeps only date, cleaned shop name and amount: `cleanShop()` strips sort codes and long numbers.
+- Reports has three tabs: Month, Year and Money. Money = `moneySummary()` in `js/data.js`: what you have minus what you owe for Home or one person, debts with debt-free dates, and the same figure at each month end from when every account in view had started (`openingDate`).
 - Months: records (entries, reports, bills screen, close the month, imports) use calendar months, so pay on 25 Nov is November income and what's left carries over (Sha's choice, 24 Nov). Only the payday plan counts payday to payday (`moneyMonth`; its label is internal and never shown as a month name). Bills count as paid up to 7 days before their due date (`billPaidIn`). Account type `loan` is debt like `credit` (negative balance, optional `apr`).
 
 ## Files
@@ -46,5 +47,6 @@ All five planned phases are built; next is fixing what Sha finds in real use.
 Design: Kudukka has its own look (autumn palette, Cormorant for the name, Nunito for money). It shares only Shifto's tech approach.
 
 ## Testing
+- The browser test pins "today" to 20 Nov 2026 (override with `KUDUKKA_TODAY=...`) so it doesn't break at month starts.
 - `node tests/data.test.mjs`
 - Browser: start the server and run in one command, e.g. `python3 -m http.server 8766 --directory . & node tests/smoke.mjs http://localhost:8766/ ./shots`. Push only when it prints `No errors`.

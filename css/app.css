@@ -142,6 +142,7 @@ input { font: inherit; color: inherit; }
 .segs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; background: var(--cream-2); border-radius: 26px; }
 .segs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .segs.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 10px; }
+.segs.rep { margin-top: 10px; }
 .seg { height: 44px; border: 0; border-radius: 22px; background: transparent; color: var(--quiet); font-weight: 600; font-size: 15px; padding: 0 6px; }
 .seg.on { background: var(--rust); color: #fff; }
 .seg-sree.on { background: var(--sree); color: #fff; }
