@@ -680,4 +680,11 @@ assert.equal(CSV.cleanShop('Grab* A-9XY3ABCDEFGHAV HA NOI        VN'), 'Grab A H
   assert.equal(items[3].why, 'Spent abroad');
 }
 
+// Deleting categories you made
+assert.equal(D.isDefaultCategory('food.groceries'), true);
+assert.equal(D.isDefaultCategory('fun.cinema'), true);
+assert.equal(D.isDefaultCategory('g:pets-ab12.vet-cd34'), false);
+assert.equal(D.categoryUse('x', [{ categoryId: 'x' }, { categoryId: 'y' }], [{ categoryId: 'x' }]), 2);
+assert.equal(D.categoryUse('z', [{ categoryId: 'x' }], []), 0);
+
 console.log('All data and calculator tests passed');

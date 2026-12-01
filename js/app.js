@@ -2153,7 +2153,8 @@ function groupForm(g) {
     return { isNew: true, id: '', name: '', color: D.GROUP_COLORS[6], icon: 'other', hidden: false, subs: [{ id: '', name: 'General', hidden: false, isNew: true, key: 'n0' }], newSub: '' };
   }
   return { isNew: false, id: g.id, name: g.name, color: g.color, icon: g.icon, hidden: !!g.hidden, order: g.order,
-    subs: g.subs.map((s, i) => ({ id: s.id, name: s.name, hidden: !!s.hidden, need: !!s.need, key: `s${i}` })), newSub: '' };
+    subs: g.subs.map((s, i) => ({ id: s.id, name: s.name, hidden: !!s.hidden, need: !!s.need, key: `s${i}`,
+      canDelete: !D.isDefaultCategory(s.id) && D.categoryUse(s.id, S.txns, S.bills) === 0 })), newSub: '', deleted: [] };
 }
 
 function sheetGroup() {
@@ -2164,7 +2165,9 @@ function sheetGroup() {
       <input name="sub:${s.key}" class="input" maxlength="30" value="${esc(s.name)}" aria-label="Subcategory name">
       <button type="button" class="btn btn-ghost btn-sm need-btn${s.need ? ' is-need' : ''}" data-act="g-sub-need" data-k="${s.key}" aria-label="${esc(s.name)} counts as ${s.need ? 'a need' : 'a want'}">${s.need ? 'Need' : 'Want'}</button>
       <button type="button" class="btn btn-ghost btn-sm" data-act="g-sub-hide" data-k="${s.key}">${s.hidden ? 'Show' : 'Hide'}</button>
+      ${s.canDelete ? `<button type="button" class="btn btn-ghost btn-sm sub-del" data-act="g-sub-del" data-k="${s.key}" aria-label="Delete ${esc(s.name)}">${icon('trash', 16)}</button>` : ''}
     </div>`).join('');
+  const gone = (f.deleted || []).length;
   return `<div class="sheet-head"><h2 class="h2" id="sheet-title">${f.isNew ? 'New category group' : 'Edit category'}</h2><button type="button" class="icon-btn" data-act="sheet-close" aria-label="Close">${icon('x', 22)}</button></div>
     <div class="preview-row"><span class="gicon lg" style="background:${f.color}">${icon(f.icon, 22)}</span><span class="entry-title">${esc(f.name || 'New group')}</span></div>
     <div class="field"><label class="label" for="g-name">Name</label><input id="g-name" name="name" class="input" maxlength="30" value="${esc(f.name)}" ${f.isNew ? 'data-autofocus' : ''}>${err('name')}</div>
@@ -2172,7 +2175,9 @@ function sheetGroup() {
     <div class="field"><span class="label">Icon</span><div class="icon-grid">${icons}</div></div>
     <div class="field"><span class="label">Subcategories</span><p class="hint">Need or Want sets where it goes in the 50/30/20 report.</p>${subs}
       <div class="sub-row"><input name="newSub" class="input" maxlength="30" placeholder="Add a subcategory" value="${esc(f.newSub)}" aria-label="New subcategory">
-      <button type="button" class="btn btn-ghost btn-sm" data-act="g-add-sub">${icon('plus', 16)} Add</button></div>${err('subs')}</div>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="g-add-sub">${icon('plus', 16)} Add</button></div>${err('subs')}
+      ${gone ? `<p class="hint">${gone} ${gone === 1 ? 'subcategory' : 'subcategories'} will be deleted when you save. <button type="button" class="link" data-act="g-sub-undel">Undo</button></p>` : ''}
+      ${f.isNew ? '' : '<p class="hint">You can delete a subcategory you made once no entries or bills use it. The ones Kudukka came with can be hidden.</p>'}</div>
     ${f.isNew ? '' : `<button type="button" class="toggle-row" data-act="g-hide" aria-pressed="${f.hidden}">
       <span class="entry-main"><span class="entry-title">Hide this group</span><span class="entry-sub">Old entries keep it; it just stops showing when you add new ones</span></span>
       <span class="switch${f.hidden ? ' on' : ''}" aria-hidden="true"></span></button>`}
@@ -2196,6 +2201,7 @@ function saveGroup() {
     const sid = s.id || D.newCategoryId(`${gid}.`, s.name);
     writes.push(fb.mergeDoc('categories', sid, { kind: 'sub', parent: gid, name: s.name.trim(), hidden: !!s.hidden, need: !!s.need, order: i * 10 }));
   });
+  (f.deleted || []).forEach((s) => writes.push(fb.removeDoc('categories', s.id)));
   closeSheet();
   Promise.all(writes).catch(() => toast("Couldn't save the category. Check your connection."));
   toast(f.isNew ? `${f.name.trim()} added` : 'Category saved');
@@ -2365,6 +2371,8 @@ document.addEventListener('click', async (ev) => {
     case 'edit-group': { const g = D.groupById(el.dataset.id); if (g) openSheet('group', groupForm(g)); break; }
     case 'g-color': f.color = el.dataset.c; renderSheet(); break;
     case 'g-icon': f.icon = el.dataset.i; renderSheet(); break;
+    case 'g-sub-del': { const s = f.subs.find((x) => x.key === el.dataset.k); if (s && s.canDelete) { f.subs = f.subs.filter((x) => x !== s); f.deleted = [...(f.deleted || []), s]; } renderSheet(); break; }
+    case 'g-sub-undel': f.subs = [...f.subs, ...(f.deleted || [])]; f.deleted = []; renderSheet(); break;
     case 'g-sub-hide': { const s = f.subs.find((x) => x.key === el.dataset.k); if (s) { if (s.isNew) f.subs = f.subs.filter((x) => x !== s); else s.hidden = !s.hidden; } renderSheet(); break; }
     case 'g-add-sub':
       if (f.newSub && f.newSub.trim()) { f.subs.push({ id: '', name: f.newSub.trim(), hidden: false, need: f.id === 'bills', isNew: true, key: `n${Date.now()}` }); f.newSub = ''; delete S.errors.subs; }

@@ -7,7 +7,7 @@ Hosted on GitHub Pages at https://shifto2026-hub.github.io/kudukka (repo is publ
 - Plain HTML, CSS and ES modules. No build step: files are served as they are.
 - Firebase 10.14.1 from the gstatic CDN: Google sign-in + Cloud Firestore (project `kudukka-6fcb4`, europe-west2).
 - All data lives under `households/home/…` (`accounts`, `transactions`, `categories`, `trips`, `bills`, `plans`, `pots`, `potMoves`, `months`); the household doc holds `members` (uid → role `sha` | `sree`) and `settings` (`payday`, `dismissedBills`). Always save the whole `settings` object.
-- `categories` docs hold only edits/additions on top of the defaults in `js/data.js`, keyed by the same ids (`food`, `food.groceries`, `income.sree`). Never delete default ids; hide them instead. Write with `fb.mergeDoc`.
+- `categories` docs hold only edits/additions on top of the defaults in `js/data.js`, keyed by the same ids (`food`, `food.groceries`, `income.sree`). Never delete default ids; hide them instead (`isDefaultCategory()`). Subcategories Sha made can be deleted from the group sheet only while `categoryUse()` (entries + bills) is 0. Write with `fb.mergeDoc`.
 - Transactions may carry `shop`, `tripId`, `flag`, `flagFor`, `flagNote` (Phase 2) and `billId` (Phase 3). Older entries lack them: always treat missing as empty/false.
 - Bills: `{ name, kind: bill|repayment, amount, varies, freq: monthly|yearly, dueDay, dueMonth, accountId, toAccountId, categoryId, shop, archived }`. A payment matches a bill by `billId`, else a transfer to the repayment's account, else the shop name.
 - Plans: `plans/{YYYY-MM}` holds `expected` pay per person (null = use the 3-month average).

@@ -553,3 +553,4 @@ input[type="date"].input { -webkit-appearance: none; appearance: none; }
 .sel-bar > span { flex-grow: 1; }
 .sel-bar b { font-family: var(--num); }
 .sel-bar .link { padding: 8px 0; }
+.sub-row .sub-del { width: 44px; padding: 0; color: var(--danger); }

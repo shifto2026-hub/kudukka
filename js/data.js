@@ -128,6 +128,17 @@ export const spendGroups = (includeHidden = false) => CAT.groups.filter((g) => i
 export const visibleSubs = (g) => (g ? g.subs.filter((s) => !s.hidden) : []);
 export const incomeSources = (includeHidden = false) => CAT.incomes.filter((s) => includeHidden || !s.hidden);
 
+// Categories that come with Kudukka can only be hidden; ones you made can be deleted once nothing uses them.
+let DEFAULT_IDS = null;
+export function isDefaultCategory(id) {
+  if (!DEFAULT_IDS) DEFAULT_IDS = new Set(defaultCategoryDocs().map((d) => d.id));
+  return DEFAULT_IDS.has(id);
+}
+// How many entries and bills use a category (deleted ones would leave them without one).
+export function categoryUse(id, txns = [], bills = []) {
+  return txns.filter((t) => t.categoryId === id).length + bills.filter((b) => b.categoryId === id).length;
+}
+
 // A safe, readable id for a new category: "<prefix><slug>-<random>".
 export function newCategoryId(prefix, name) {
   const slug = String(name || 'new').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 16) || 'new';
