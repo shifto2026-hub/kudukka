@@ -208,7 +208,7 @@ export function cleanShop(desc) {
     .replace(/^(card payment to|card payment|card purchase|contactless payment|contactless|purchase|pos|visa|debit card purchase|dd|d\/d|direct debit( to)?|s\/o|standing order( to)?|bgc|bill payment( to)?|faster payment( to)?|fpo|fpi|cd \d+)(?=[\s:-]|$)[\s:-]*/i, ' ')
     .replace(/\b(on|via)\s+\d{1,2}[\s/-]?[a-z]{3}\b.*$/i, ' ')
     .replace(/\b\d{1,2}\s?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b(\s?\d{2,4})?/ig, ' ')
-    .replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{7,}\b/gi, ' ') // reference codes like 9IA3VVAWXC or 04AFLM6567
+    .replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{7,}\b/gi, ' ') // reference codes like 9XY3ABCDEF or 01ABCD2345
     .replace(/\b(gbr|gb|ltd|limited|plc)\b\.?/ig, ' ')
     .replace(/\b\d{3,}\b/g, ' ')
     .replace(/[*#|_]+/g, ' ')
