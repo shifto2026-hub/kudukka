@@ -659,7 +659,7 @@ assert.equal(CSV.hintCategory('UBER   *TRIP           HELP.UBER.COM GB'), 'trave
 assert.equal(CSV.hintCategory('SABA PARKING MTW NHS   MAIDSTONE     GB'), 'car.parking');
 assert.equal(CSV.hintCategory('DVLA-AB12CDE          000000000012345678 DD'), 'car.tax');
 assert.equal(CSV.cleanShop('DVLA-AB12CDE          000000000012345678 DD'), 'DVLA');
-assert.equal(CSV.cleanShop('Grab* A-9IA3VVAWXCHCAV HA NOI        VN'), 'Grab A HA NOI VN');
+assert.equal(CSV.cleanShop('Grab* A-9XY3ABCDEFGHAV HA NOI        VN'), 'Grab A HA NOI VN');
 {
   const accs = [
     { id: 'b', name: 'Sree Barclays', bank: 'Barclays', type: 'current', owner: 'sree' },
