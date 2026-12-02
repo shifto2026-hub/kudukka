@@ -246,6 +246,8 @@ input { font: inherit; color: inherit; }
   display: flex; flex-direction: column; gap: 14px;
   animation: rise 0.22s ease;
 }
+/* Long sheets scroll; nothing inside may be squashed to fit (text spilled out of the toggle rows). */
+.sheet > * { flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .sheet, .backdrop { animation: none; } }
 @keyframes rise { from { transform: translate(-50%, 24px); opacity: 0.6; } to { transform: translate(-50%, 0); opacity: 1; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
